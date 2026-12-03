@@ -46,7 +46,7 @@ let sb,ready=false,seeded=false,unlocked=false;
 
 const shared=()=>({classes:S.classes,apps:S.apps,poules:S.poules,pinHash:S.pinHash||null});
 function save(){try{localStorage.setItem('eps',JSON.stringify(S))}catch(e){}
- clearTimeout(t0);t0=setTimeout(()=>{if(db&&unlocked)db.doc('app/state').set({json:JSON.stringify(shared())}).catch(()=>{})},400)}
+ clearTimeout(t0);t0=setTimeout(()=>{if(db&&unlocked)db.doc('app/state').set({json:JSON.stringify(shared())}).catch(e=>toast('⚠️ Non synchronisé : '+((e&&e.message)||e)))},400)}
 function busy(){const a=document.activeElement;return a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)}
 function pushB(b){if(db)db.doc('bilans/'+b.id).set({json:JSON.stringify(b)}).catch(()=>{})}
 async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('eps|'+s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
@@ -111,7 +111,7 @@ function setR(k,i,v){const cur=res[k]||['',''];cur[i]=v;res[k]=cur;if(db)db.doc(
 
 function prof(){
  if(tab==='classes'){
-  return `<div class="grid gap-3">${S.classes.map(c=>`<div class="card" style="border-left:10px solid ${c.c}"><div class="flex items-center gap-3"><span class="text-4xl">${esc(c.e)}</span><b class="flex-1 text-xl">${esc(c.n)}</b><button class="px-3 py-2 rounded-xl font-bold text-2xl" style="background:#e9a23b33" onclick="delClass('${c.id}')">🗑️</button></div>
+  return `<div class="grid gap-3">${S.classes.map(c=>`<div class="card" style="border-left:10px solid ${c.c}"><div class="flex items-center gap-3"><button class="text-4xl" onclick="editC('${c.id}')" aria-label="Modifier">${esc(c.e)}</button><b class="flex-1 text-xl" onclick="editC('${c.id}')">${esc(c.n)} <span class="text-sm">✏️</span></b><button class="px-3 py-2 rounded-xl font-bold text-2xl" style="background:#e9a23b33" onclick="delClass('${c.id}')">🗑️</button></div>
   <div class="mt-2 flex flex-wrap gap-2">${S.apps.map(a=>`<button onclick="togApp('${c.id}','${a.id}')" class="px-3 py-2 rounded-full font-bold text-sm" style="${c.apps.includes(a.id)?`background:${c.c};color:#fff`:'background:#e9a23b33'}">${esc(a.e)} ${esc(a.n)}</button>`).join('')}</div></div>`).join('')}
   <div class="card"><b>➕ Nouvelle classe</b><input id="nc" class="inp mt-2" placeholder="Nom (ex : 5e B)"><button class="btn mt-2" onclick="addClass()">Créer la classe</button></div>
   <div class="card"><b>🧩 Ajouter une application</b><input id="an" class="inp mt-2" placeholder="Nom"><input id="au" class="inp mt-2" placeholder="Lien https://…"><input id="ae" class="inp mt-2" placeholder="Emoji" value="🏅"><button class="btn btn2 mt-2" onclick="addApp()">Ajouter</button></div></div>`}
@@ -190,6 +190,14 @@ async function pinGo(){if(!sb)return $('#pe').textContent='Supabase non configur
 async function lockNow(){if(sb)await sb.auth.signOut();setOk(false);location.reload()}
 function chPin(){}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+const EMO2=['⚽','🏀','🏐','🏸','🎾','🏃','🤸','🏊','🥋','🏉','🏓','🧗','🚴','🏋️','🤾','⛹️','🥎','🏑','🏒','🥍','🏹','⛷️','🤼','🧘','🛹','🏆','🔥','⭐'];
+let ec=null;
+function editC(id){const c=cls(id);if(!c)return;ec={id,n:c.n,e:c.e,c:c.c};const d=document.createElement('div');d.id='dlg2';d.style.cssText='position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;z-index:50;padding:16px';document.body.appendChild(d);editR()}
+function editR(){const d=$('#dlg2');if(!d||!ec)return;d.innerHTML=`<div class="card" style="max-width:360px;width:100%;max-height:90vh;overflow:auto"><b>Modifier la classe</b><input id="en" class="inp mt-2" value="${esc(ec.n)}" oninput="ec.n=this.value"><div id="ep" class="text-5xl text-center my-2" style="background:${ec.c};border-radius:16px;padding:6px">${esc(ec.e)}</div><div class="flex flex-wrap gap-1 justify-center">${EMO2.map((x,i)=>`<button class="text-3xl p-1 rounded-xl" style="${x===ec.e?'background:#e9a23b66':''}" onclick="ec.e=EMO2[${i}];editR()">${x}</button>`).join('')}</div><input class="inp mt-2 text-center" placeholder="Ou colle un autre emoji" oninput="ecF(this.value)"><div class="flex flex-wrap gap-2 justify-center mt-3">${COL.map((x,i)=>`<button style="width:38px;height:38px;border-radius:50%;background:${x};border:4px solid ${x===ec.c?'#3b1d12':'transparent'}" onclick="ec.c=COL[${i}];editR()"></button>`).join('')}</div><div class="flex gap-2 mt-4"><button class="btn btn2" onclick="ecX()">Annuler</button><button class="btn" onclick="ecOk()">Enregistrer</button></div></div>`}
+function ecF(v){v=v.trim();if(!v)return;try{ec.e=[...new Intl.Segmenter().segment(v)][0].segment}catch(e){ec.e=[...v][0]}const p=$('#ep');if(p)p.textContent=ec.e}
+function ecX(){const d=$('#dlg2');if(d)d.remove();ec=null}
+function ecOk(){const c=ec&&cls(ec.id);if(c){c.n=(ec.n||'').trim()||c.n;c.e=ec.e;c.c=ec.c;save()}ecX();render()}
 function addBilan(){const t=$('#bt').value.trim();if(!t)return;const b={id:uid(),c:$('#bc').value,a:$('#ba').value,d:$('#bd').value,t};S.bilans.push(b);pushB(b);save();render()}
 function delB(id){ask('Supprimer ce bilan ?',()=>{S.bilans=S.bilans.filter(b=>b.id!==id);if(db)db.doc('bilans/'+id).delete().catch(()=>{});save();render()})}
 async function pdf(){const y=$('#by').value,f=$('#bf').value;const L=S.bilans.filter(b=>(!y||b.d.startsWith(y))&&(!f||b.c===f));
