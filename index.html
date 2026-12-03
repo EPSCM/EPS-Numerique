@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.js"></script>
-<script src="config.js"></script>
+<script src="config.js?v=4"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
@@ -171,8 +171,10 @@ async function scanStart(){if(stream){scanStop();return render()}
 function scanStop(){clearInterval(scanTimer);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
 
 /* ---- Supabase : adaptateur + connexion prof ---- */
-function makeDb(){if(!window.SB_URL||SB_URL.includes('VOTRE'))return null;
- sb=supabase.createClient(SB_URL,SB_KEY);let lastW=0;
+let cfgErr='';
+function cfgInfo(){if(window.SB_URL===undefined)return 'config.js introuvable ou illisible (nom, emplacement ou guillemets).';if(String(SB_URL).includes('VOTRE'))return 'config.js contient encore les valeurs d\'exemple.';if(typeof supabase==='undefined')return 'bibliothèque Supabase non chargée (réseau ou bloqueur).';return cfgErr||'configuration invalide.'}
+function makeDb(){if(!window.SB_URL||String(SB_URL).includes('VOTRE'))return null;
+ try{sb=supabase.createClient(SB_URL,SB_KEY)}catch(e){cfgErr=String(e.message||e);sb=null;return null}let lastW=0;
  const M={get hasPendingWrites(){return Date.now()-lastW<1500},fromCache:false};
  const sp=p=>{const i=p.indexOf('/');return [p.slice(0,i),p.slice(i+1)]};
  function watch(coll,id,cb,err){let rows=new Map();
@@ -186,8 +188,8 @@ function makeDb(){if(!window.SB_URL||SB_URL.includes('VOTRE'))return null;
    delete:async()=>{lastW=Date.now();const r=await sb.from('kv').delete().eq('coll',c).eq('id',i);if(r.error)throw r.error},
    onSnapshot:(cb,err)=>watch(c,i,cb,err)}},
   collection(c){return{onSnapshot:(cb,err)=>watch(c,null,cb,err)}}}}
-function lock(){return `<div class="card mt-10 text-center"><div class="text-5xl">🔐</div><h2 class="text-xl font-extrabold my-2">Espace enseignant</h2><input id="em" type="email" autocomplete="username" class="inp" placeholder="Email"><input id="pin" type="password" autocomplete="current-password" class="inp mt-2" placeholder="Mot de passe"><div id="pe" class="text-sm font-bold mt-2" style="color:var(--pri)">${sb?'':'Supabase non configuré (config.js)'}</div><button class="btn mt-3" onclick="pinGo()">Se connecter</button><button class="btn btn2 mt-2" onclick="location.hash='eleve'">Vue élève</button></div>`}
-async function pinGo(){if(!sb)return $('#pe').textContent='Supabase non configuré : renseigne config.js';const r=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pin').value});if(r.error)return $('#pe').textContent='Connexion refusée : '+r.error.message;setOk(true);location.reload()}
+function lock(){return `<div class="card mt-10 text-center"><div class="text-5xl">🔐</div><h2 class="text-xl font-extrabold my-2">Espace enseignant</h2><input id="em" type="email" autocomplete="username" class="inp" placeholder="Email"><input id="pin" type="password" autocomplete="current-password" class="inp mt-2" placeholder="Mot de passe"><div id="pe" class="text-sm font-bold mt-2" style="color:var(--pri)">${sb?'':'Supabase non configuré : '+cfgInfo()}</div><button class="btn mt-3" onclick="pinGo()">Se connecter</button><button class="btn btn2 mt-2" onclick="location.hash='eleve'">Vue élève</button></div>`}
+async function pinGo(){if(!sb)return $('#pe').textContent='Supabase non configuré : '+cfgInfo();const r=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pin').value});if(r.error)return $('#pe').textContent='Connexion refusée : '+r.error.message;setOk(true);location.reload()}
 async function lockNow(){if(sb)await sb.auth.signOut();setOk(false);location.reload()}
 function chPin(){}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
