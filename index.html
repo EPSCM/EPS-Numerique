@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EPS Numérique</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#c8452b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<style>
+:root{--bg:#fff7ee;--card:#fff;--ink:#3b1d12;--mut:#8a5a44;--pri:#c8452b;--ok:#e9a23b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#2a1510;--card:#3b1f17;--ink:#ffeede;--mut:#e0b79c;--pri:#ef6a4c}}
+:root[data-theme="dark"]{--bg:#2a1510;--card:#3b1f17;--ink:#ffeede;--mut:#e0b79c;--pri:#ef6a4c}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,sans-serif;-webkit-tap-highlight-color:transparent}
+.card{background:var(--card);border-radius:20px;padding:14px;box-shadow:0 2px 8px #c8452b22}
+.btn{background:var(--pri);color:#fff;border-radius:16px;padding:14px 16px;font-weight:700;width:100%;font-size:16px}
+.btn2{background:var(--ok);color:#3b1d12}
+.inp{width:100%;border:2px solid #e9a23b88;border-radius:14px;padding:12px;background:var(--card);color:var(--ink);font-size:16px}
+.tab{flex:1;padding:12px 4px;font-weight:700;font-size:13px;color:var(--mut)}
+.tab.on{color:var(--pri);border-bottom:4px solid var(--pri)}
+</style></head>
+<body>
+<div id="app" class="max-w-xl mx-auto p-3 pb-24"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COL=['#c8452b','#e9a23b','#d9622b','#b5341f','#cc8a1f','#e0714a','#a8431f','#f0b45c'];
+const EMO=['⚽','🏀','🏐','🏸','🎾','🏃','🤸','🏊','🥋','🏉','🏓','🧗'];
+const uid=()=>Math.random().toString(36).slice(2,8);
+let S,db,res={},mode='prof',tab='classes',sel=null,tmp={};
+const NEWAPPS=[['a_climb','ClimbEPS','🧗','ClimbEPS'],['a_cogps','COGPS','🧭','COGPS'],['a_cross','Crosstraining','🏋️','Crosstraining'],['a_acro','Enchaînement acro','🤸','Enchainement-acro'],['a_step','STEP solo','👟','STEP-solo'],['a_eval','Éval acro','📝','Eval-acro']].map(x=>({id:x[0],n:x[1],e:x[2],u:'https://epscm.github.io/'+x[3]+'/'}));
+function norm(s){const old=i=>i==='a1'||i==='a2';s.apps=(s.apps||[]).filter(a=>!old(a.id));NEWAPPS.forEach(a=>{if(!s.apps.some(x=>x.u===a.u))s.apps.push({...a})});
+ (s.classes||[]).forEach(c=>{if(c.apps.some(old)){c.apps=c.apps.filter(i=>!old(i));NEWAPPS.forEach(a=>{if(!c.apps.includes(a.id))c.apps.push(a.id)})}});s.bilans=s.bilans||[];return s}
+const def=()=>({classes:[{id:'c1',n:'6e A',e:'⚽',c:COL[0],apps:NEWAPPS.map(a=>a.id)}],apps:NEWAPPS.map(a=>({...a})),bilans:[],poules:null});
+try{S=JSON.parse(localStorage.getItem('eps'))||def()}catch(e){S=def()}
+norm(S);
+const base=()=>location.href.split('#')[0];
+let t0;
+let sb,ready=false,seeded=false,unlocked=false;
+
+const shared=()=>({classes:S.classes,apps:S.apps,poules:S.poules,pinHash:S.pinHash||null});
+function save(){try{localStorage.setItem('eps',JSON.stringify(S))}catch(e){}
+ clearTimeout(t0);t0=setTimeout(()=>{if(db&&unlocked)db.doc('app/state').set({json:JSON.stringify(shared())}).catch(()=>{})},400)}
+function busy(){const a=document.activeElement;return a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)}
+function pushB(b){if(db)db.doc('bilans/'+b.id).set({json:JSON.stringify(b)}).catch(()=>{})}
+async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('eps|'+s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+function setOk(v){unlocked=v;if(v)setTimeout(procInbox,300);try{v?sessionStorage.setItem('epsok','1'):sessionStorage.removeItem('epsok')}catch(e){}}
+function ask(m,fn){window._fn=fn;const d=document.createElement('div');d.id='dlg';d.style.cssText='position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;z-index:50;padding:20px';d.innerHTML=`<div class="card text-center" style="max-width:320px"><p class="font-bold mb-3">${esc(m)}</p><div class="flex gap-2"><button class="btn btn2" onclick="dlg(0)">Annuler</button><button class="btn" onclick="dlg(1)">Supprimer</button></div></div>`;document.body.appendChild(d)}
+function dlg(ok){const d=$('#dlg');if(d)d.remove();if(ok&&window._fn)window._fn();window._fn=null}
+function toast(m){const d=document.createElement('div');d.className='card font-bold';d.style.cssText='position:fixed;left:16px;right:16px;bottom:24px;z-index:60;text-align:center';d.textContent=m;document.body.appendChild(d);setTimeout(()=>d.remove(),2500)}
+function lockNow(){setOk(false);render()}
+function lock(){const mk=!S.pinHash;return `<div class="card mt-10 text-center"><div class="text-5xl">🔐</div><h2 class="text-xl font-extrabold my-2">Espace enseignant</h2><p class="text-sm mb-2" style="color:var(--mut)">${mk?'Crée ton code (4 caractères minimum)':'Entre ton code'}</p><input id="pin" type="password" inputmode="numeric" class="inp text-center">${mk?'<input id="pin2" type="password" inputmode="numeric" class="inp text-center mt-2" placeholder="Confirmer">':''}<div id="pe" class="text-sm font-bold mt-2" style="color:var(--pri)"></div><button class="btn mt-3" onclick="pinGo()">${mk?'Créer le code':'Déverrouiller'}</button><button class="btn btn2 mt-2" onclick="location.hash='eleve'">Vue élève</button></div>`}
+async function pinGo(){const v=$('#pin').value;if(v.length<4)return $('#pe').textContent='4 caractères minimum';
+ if(!S.pinHash){const p=$('#pin2');if(!p||v!==p.value)return $('#pe').textContent='Les codes sont différents';S.pinHash=await sha(v);setOk(true);save();return render()}
+ if(await sha(v)===S.pinHash){setOk(true);render()}else $('#pe').textContent='Code incorrect'}
+async function chPin(){const v=$('#np').value;if(v.length<4)return toast('4 caractères minimum');S.pinHash=await sha(v);save();$('#np').value='';toast('Code modifié ✔')}
+(async()=>{setTimeout(()=>{if(!ready){ready=true;render()}},6000);
+try{db=makeDb();if(!db){ready=true;return render()}
+ {const r=await sb.auth.getSession();if(r.data.session)setOk(true)}
+ db.doc('app/state').onSnapshot(s=>{const first=!ready;ready=true;if(!s.exists&&unlocked)save();
+  if(!s.metadata.hasPendingWrites&&s.exists){try{const b=S.bilans;S=norm({...JSON.parse(s.data().json),bilans:b});try{localStorage.setItem('eps',JSON.stringify(S))}catch(e){}}catch(e){}}
+  if(first||!busy())render()},()=>{ready=true;render()});
+ db.collection('bilans').onSnapshot(q=>{if(q.metadata.hasPendingWrites)return;
+  const L=q.docs.map(d=>{try{return JSON.parse(d.data().json)}catch(e){return null}}).filter(Boolean).sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);
+  if(!L.length&&q.metadata.fromCache)return;
+  if(!seeded&&!q.metadata.fromCache){seeded=true;if(!L.length&&S.bilans.length&&unlocked){S.bilans.forEach(pushB);return}}
+  S.bilans=L;try{localStorage.setItem('eps',JSON.stringify(S))}catch(e){}
+  if(unlocked&&tab==='bilans'&&!busy())render()},()=>{});
+ db.collection('inbox').onSnapshot(q=>{inb=q.docs.map(d=>{try{return JSON.parse(d.data().json)}catch(e){return null}}).filter(Boolean);procInbox()},()=>{});
+ db.collection('results').onSnapshot(q=>{res={};q.docs.forEach(d=>res[d.id]=d.data().v);if(!busy())render()});
+}catch(e){ready=true;render()}})();
+let bq=[];
+function route(){const h=location.hash;mode=h.startsWith('#eleve')?'eleve':h.startsWith('#bilan')?'bilan':'prof';sel=mode==='eleve'?(h.slice(7)||null):null;bq=h.split('-')}
+route();
+window.addEventListener('hashchange',()=>{route();render()});
+function qr(txt,size=4){const q=qrcode(0,'M');q.addData(txt);q.make();return q.createSvgTag(size,0)}
+function cls(id){return S.classes.find(c=>c.id===id)}
+function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function lines(v){return v.split('\n').map(x=>x.trim()).filter(Boolean)}
+function appCard(a){const has=a.u&&a.u.startsWith('https://');return `<a ${has?`href="${esc(a.u)}" target="_blank" rel="noopener"`:''} class="card flex items-center gap-3 text-lg font-bold"><span class="text-4xl">${esc(a.e)}</span><span class="flex-1">${esc(a.n)}</span><span>➜</span></a>`}
+
+function render(){const A=$('#app');if(mode==='eleve')return A.innerHTML=eleve();
+ if(mode==='bilan')return A.innerHTML=bilanForm();
+ if(!ready)return A.innerHTML='<p class="p-10 text-center font-bold">Chargement… 🔄</p>';
+ if(!unlocked)return A.innerHTML=lock();
+ const tabs=[['classes','🎒 Classes'],['bilans','📋 Bilans'],['outils','🎲 Outils'],['partage','📱 Partage']];
+ A.innerHTML=`<header class="flex items-center justify-between py-3"><h1 class="text-2xl font-extrabold" style="color:var(--pri)">🔥 EPS Numérique</h1><div class="flex gap-2"><button class="px-3 py-2 rounded-xl card font-bold" onclick="location.hash='eleve'">Vue élève</button><button class="px-3 py-2 rounded-xl card font-bold" onclick="lockNow()">🔒</button></div></header>
+ <nav class="flex card !p-0 mb-3">${tabs.map(t=>`<button class="tab ${tab===t[0]?'on':''}" onclick="tab='${t[0]}';render()">${t[1]}</button>`).join('')}</nav>${prof()}`;if(tab==='bilans')qrUpd();
+}
+function eleve(){const c=sel&&cls(sel);
+ let h=`<header class="py-3 flex justify-between items-center"><h1 class="text-2xl font-extrabold" style="color:var(--pri)">🔥 EPS Numérique</h1><button class="card font-bold px-3 py-2" onclick="location.hash=''">Prof</button></header>`;
+ if(!c)return h+`<p class="font-bold mb-2">Choisis ta classe 👇</p><div class="grid grid-cols-2 gap-3">${S.classes.map(c=>`<button class="card text-center" style="border:4px solid ${c.c}" onclick="location.hash='eleve-${c.id}'"><div class="text-5xl">${esc(c.e)}</div><div class="font-extrabold text-lg">${esc(c.n)}</div></button>`).join('')}</div>`;
+ h+=`<div class="card mb-3 text-center" style="background:${c.c};color:#fff"><div class="text-5xl">${esc(c.e)}</div><div class="text-2xl font-extrabold">${esc(c.n)}</div></div><div class="grid gap-3">${c.apps.map(id=>S.apps.find(a=>a.id===id)).filter(Boolean).map(appCard).join('')||'<p>Aucune appli pour le moment.</p>'}</div>`;
+ const P=S.poules;
+ if(P&&P.classId===c.id)h+=`<h2 class="text-xl font-extrabold mt-5 mb-2">🏆 Poules du tournoi</h2>`+poulesView(true);
+ return h+`<button class="btn mt-4" onclick="location.hash='eleve'">← Changer de classe</button>`;
+}
+function poulesView(editable){const P=S.poules;if(!P)return '';
+ return P.poules.map((p,i)=>`<div class="card mb-3"><b>Poule ${String.fromCharCode(65+i)}</b><div class="text-sm" style="color:var(--mut)">${p.teams.map(esc).join(' · ')}</div>${p.matches.map((m,j)=>{const k=P.id+'_'+i+'_'+j,v=res[k]||['',''];
+  return `<div class="flex items-center gap-2 mt-2"><span class="flex-1 text-sm font-semibold">${esc(m[0])}</span>${editable?`<input class="inp !w-14 !p-2 text-center" inputmode="numeric" value="${esc(v[0])}" onchange="setR('${k}',0,this.value)"><b>-</b><input class="inp !w-14 !p-2 text-center" inputmode="numeric" value="${esc(v[1])}" onchange="setR('${k}',1,this.value)">`:`<b>${esc(v[0])} - ${esc(v[1])}</b>`}<span class="flex-1 text-sm font-semibold text-right">${esc(m[1])}</span></div>`}).join('')}${editable?'':ranking(i)}</div>`).join('')}
+function ranking(i){const P=S.poules,pt={};P.poules[i].teams.forEach(t=>pt[t]=0);
+ P.poules[i].matches.forEach((m,j)=>{const v=res[P.id+'_'+i+'_'+j];if(!v||v[0]===''||v[1]==='')return;const a=+v[0],b=+v[1];if(a>b)pt[m[0]]+=3;else if(b>a)pt[m[1]]+=3;else{pt[m[0]]++;pt[m[1]]++}});
+ return `<div class="mt-3 text-sm font-bold">Classement : ${Object.entries(pt).sort((a,b)=>b[1]-a[1]).map(e=>esc(e[0])+' ('+e[1]+')').join(' · ')}</div>`}
+function setR(k,i,v){const cur=res[k]||['',''];cur[i]=v;res[k]=cur;if(db)db.doc('results/'+k).set({v:cur}).catch(()=>{});else try{localStorage.setItem('epsres',JSON.stringify(res))}catch(e){}}
+
+function prof(){
+ if(tab==='classes'){
+  return `<div class="grid gap-3">${S.classes.map(c=>`<div class="card" style="border-left:10px solid ${c.c}"><div class="flex items-center gap-3"><span class="text-4xl">${esc(c.e)}</span><b class="flex-1 text-xl">${esc(c.n)}</b><button class="px-3 py-2 rounded-xl font-bold text-2xl" style="background:#e9a23b33" onclick="delClass('${c.id}')">🗑️</button></div>
+  <div class="mt-2 flex flex-wrap gap-2">${S.apps.map(a=>`<button onclick="togApp('${c.id}','${a.id}')" class="px-3 py-2 rounded-full font-bold text-sm" style="${c.apps.includes(a.id)?`background:${c.c};color:#fff`:'background:#e9a23b33'}">${esc(a.e)} ${esc(a.n)}</button>`).join('')}</div></div>`).join('')}
+  <div class="card"><b>➕ Nouvelle classe</b><input id="nc" class="inp mt-2" placeholder="Nom (ex : 5e B)"><button class="btn mt-2" onclick="addClass()">Créer la classe</button></div>
+  <div class="card"><b>🧩 Ajouter une application</b><input id="an" class="inp mt-2" placeholder="Nom"><input id="au" class="inp mt-2" placeholder="Lien https://…"><input id="ae" class="inp mt-2" placeholder="Emoji" value="🏅"><button class="btn btn2 mt-2" onclick="addApp()">Ajouter</button></div></div>`}
+ if(tab==='bilans'){
+  const yrs=[...new Set(S.bilans.map(b=>b.d.slice(0,4)))].sort().reverse();
+  return `<div class="grid gap-3"><div class="card"><b>📷 Flasher un QR de bilan</b><select id="sc" class="inp mt-2">${S.classes.map(c=>`<option value="${c.id}">${esc(c.e)} ${esc(c.n)}</option>`).join('')}</select><video id="sv" playsinline muted class="mt-2 rounded-xl w-full hidden"></video><button id="sb" class="btn mt-2" onclick="scanStart()">Ouvrir la caméra</button><label class="btn btn2 mt-2 block text-center">📸 Scanner depuis une photo<input type="file" accept="image/*" capture="environment" class="hidden" onchange="scanFile(this)"></label><div id="sm" class="text-sm mt-2 font-bold"></div><p class="text-xs mt-1" style="color:var(--mut)">Le bilan est rangé dans la classe choisie, ou celle indiquée dans le QR.</p></div>
+  <div class="card text-center"><b>🧾 QR de saisie pour les élèves</b><select id="qc" class="inp mt-2" onchange="qrUpd()">${S.classes.map(c=>`<option value="${c.id}">${esc(c.e)} ${esc(c.n)}</option>`).join('')}</select><select id="qa" class="inp mt-2" onchange="qrUpd()">${S.apps.map(a=>`<option value="${a.id}">${esc(a.e)} ${esc(a.n)}</option>`).join('')}</select><div id="qq"></div><p class="text-xs" style="color:var(--mut)">Un élève le scanne avec son téléphone, écrit son bilan, et il arrive dans le dossier de la classe.</p></div>
+  <div class="card"><b>📝 Nouveau bilan de séance</b><select id="bc" class="inp mt-2">${S.classes.map(c=>`<option value="${c.id}">${esc(c.e)} ${esc(c.n)}</option>`).join('')}</select><select id="ba" class="inp mt-2">${S.apps.map(a=>`<option>${esc(a.n)}</option>`).join('')}</select><input id="bd" type="date" class="inp mt-2" value="${new Date().toISOString().slice(0,10)}"><textarea id="bt" rows="4" class="inp mt-2" placeholder="Bilan, scores, observations…"></textarea><button class="btn mt-2" onclick="addBilan()">Enregistrer</button></div>
+  <div class="card"><b>📄 Export PDF</b><select id="by" class="inp mt-2"><option value="">Toutes années</option>${yrs.map(y=>`<option>${y}</option>`).join('')}</select><select id="bf" class="inp mt-2"><option value="">Toutes classes</option>${S.classes.map(c=>`<option value="${c.id}">${esc(c.n)}</option>`).join('')}</select><button class="btn btn2 mt-2" onclick="pdf()">Télécharger le PDF</button><p class="text-xs mt-2" style="color:var(--mut)">Les bilans sont conservés sans limite (≥ 1 an).</p></div>
+  ${S.bilans.slice().reverse().map(b=>`<div class="card"><div class="flex justify-between"><b>${esc(cls(b.c)?.e||'')} ${esc(cls(b.c)?.n||'?')} · ${esc(b.a)}</b><button onclick="delB('${b.id}')">🗑️</button></div><div class="text-xs" style="color:var(--mut)">${esc(b.d)}</div><p class="mt-1 whitespace-pre-wrap">${esc(b.t)}</p></div>`).join('')}</div>`}
+ if(tab==='outils'){
+  return `<div class="grid gap-3">
+  <div class="card"><b>🏆 Générateur de poules</b><select id="pc" class="inp mt-2">${S.classes.map(c=>`<option value="${c.id}">${esc(c.e)} ${esc(c.n)}</option>`).join('')}</select><textarea id="pn" rows="5" class="inp mt-2" placeholder="Une équipe par ligne">${esc(tmp.pn||'')}</textarea><input id="pk" type="number" min="1" value="2" class="inp mt-2" placeholder="Nb de poules"><button class="btn mt-2" onclick="mkPoules()">Générer</button>
+  ${S.poules?`<div class="mt-3">${poulesView(false)}<button class="btn btn2" onclick="shareP()">📣 Diffusé aux élèves ✔</button><p class="text-xs mt-1" style="color:var(--mut)">Les élèves de la classe voient les poules et saisissent les scores en direct.</p></div>`:''}</div>
+  <div class="card"><b>🎡 Roue de tirage</b><textarea id="wn" rows="4" class="inp mt-2" placeholder="Un nom par ligne">${esc(tmp.wn||'')}</textarea><div class="relative mx-auto mt-3" style="width:260px"><div class="absolute left-1/2 -top-1 z-10 text-3xl" style="transform:translateX(-50%)">🔻</div><canvas id="wc" width="520" height="520" style="width:260px;height:260px;transition:transform 4s cubic-bezier(.1,.7,.1,1)"></canvas></div><button class="btn mt-2" onclick="spin()">Lancer la roue 🎯</button><div id="wr" class="text-center text-2xl font-extrabold mt-2"></div></div>
+  <div class="card"><b>👥 Générateur de groupes</b><textarea id="gn" rows="4" class="inp mt-2" placeholder="Un élève par ligne">${esc(tmp.gn||'')}</textarea><input id="gk" type="number" min="1" value="3" class="inp mt-2" placeholder="Nb de groupes"><button class="btn mt-2" onclick="mkGroups()">Mélanger</button><div id="gr" class="mt-2"></div></div></div>`}
+ return `<div class="grid gap-3"><div class="card text-center"><b>Partager l'application</b><div class="mx-auto my-3" style="width:220px;background:#fff;padding:10px;border-radius:12px">${qr(base()+'#eleve',8)}</div><p class="text-sm">QR code d'accès élève</p></div>
+ ${S.classes.map(c=>`<div class="card flex items-center gap-3" style="border-left:10px solid ${c.c}"><div style="width:90px;background:#fff;padding:4px;border-radius:8px">${qr(base()+'#eleve-'+c.id,3)}</div><b class="text-lg">${esc(c.e)} ${esc(c.n)}</b></div>`).join('')}
+ 
+ <button class="btn btn2" onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'">🌓 Thème clair / sombre</button></div>`}
+
+function togApp(c,a){const k=cls(c);k.apps=k.apps.includes(a)?k.apps.filter(x=>x!==a):[...k.apps,a];save();render()}
+function addClass(){const n=$('#nc').value.trim();if(!n)return;const i=S.classes.length;S.classes.push({id:'c'+uid(),n,e:EMO[i%EMO.length],c:COL[i%COL.length],apps:[]});save();render()}
+function delClass(id){const c=cls(id);ask('Supprimer la classe '+(c?c.n:'')+' ? Les bilans restent conservés.',()=>{S.classes=S.classes.filter(c=>c.id!==id);if(S.poules&&S.poules.classId===id)S.poules=null;save();render()})}
+function addApp(){const n=$('#an').value.trim();if(!n)return;S.apps.push({id:'a'+uid(),n,u:$('#au').value.trim(),e:$('#ae').value||'🏅'});save();render()}
+let inb=[],stream,scanTimer;
+function procInbox(){if(!unlocked||!db||!inb.length)return;let ch=0;inb.forEach(b=>{if(!S.bilans.some(x=>x.id===b.id)){S.bilans.push(b);pushB(b);ch=1}db.doc('inbox/'+b.id).delete().catch(()=>{})});inb=[];if(ch){save();if(tab==='bilans'&&!busy())render()}}
+function bilanForm(){const c=cls(bq[1]),a=S.apps[+bq[2]];if(!c)return `<p class="p-10 text-center font-bold">${ready?'Classe introuvable.':'Chargement… 🔄'}</p>`;
+ return `<div class="card text-center mt-4" style="background:${c.c};color:#fff"><div class="text-5xl">${esc(c.e)}</div><div class="text-2xl font-extrabold">${esc(c.n)}</div><div>${a?esc(a.e+' '+a.n):''}</div></div><div class="card mt-3"><b>📝 Bilan de séance</b><input id="sn" class="inp mt-2" placeholder="Ton nom / groupe"><textarea id="st" rows="5" class="inp mt-2" placeholder="Résultats, ressenti…"></textarea><button class="btn mt-2" onclick="sendB()">Envoyer à mon prof</button></div>`}
+function sendB(){const t=$('#st').value.trim();if(!t)return;const a=S.apps[+bq[2]],n=$('#sn').value.trim();const b={id:uid(),c:bq[1],a:a?a.n:'QR',d:new Date().toISOString().slice(0,10),t:(n?n+' : ':'')+t};
+ if(!db)return toast('Pas de réseau : réessaie plus tard');db.doc('inbox/'+b.id).set({json:JSON.stringify(b)}).then(()=>{toast('Bilan envoyé ✔');$('#st').value=''}).catch(()=>toast("Échec de l'envoi"))}
+function qrUpd(){const c=$('#qc'),a=$('#qa'),o=$('#qq');if(!c||!o)return;const i=S.apps.findIndex(x=>x.id===a.value);o.innerHTML=`<div class="mx-auto my-3" style="width:200px;background:#fff;padding:8px;border-radius:12px">${qr(base()+'#bilan-'+c.value+'-'+Math.max(0,i),7)}</div>`}
+function scanHandle(txt){let o=null;try{o=JSON.parse(txt)}catch(e){}
+ const sc=$('#sc');let cid=sc?sc.value:'',app='QR',d=new Date().toISOString().slice(0,10),t=txt;
+ if(o&&typeof o==='object'){const nm=o.classe||o.class||o.c;const k=S.classes.find(c=>c.id===nm||c.n===nm);if(k)cid=k.id;app=o.app||o.a||app;d=String(o.date||o.d||d).slice(0,10);t=o.bilan||o.texte||o.text||o.t||JSON.stringify(o)}
+ else{const ap=S.apps.find(a=>a.u&&txt.startsWith(a.u));if(ap)app=ap.n}
+ if(!cid)return toast('Choisis une classe');
+ const b={id:uid(),c:cid,a:String(app),d,t:String(t)};S.bilans.push(b);pushB(b);save();render();toast('Bilan enregistré dans '+(cls(cid)?cls(cid).n:'la classe')+' ✔')}
+async function scanStart(){const v=$('#sv');try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});v.srcObject=stream;v.classList.remove('hidden');await v.play();const cv=document.createElement('canvas'),x=cv.getContext('2d',{willReadFrequently:true});
+ scanTimer=setInterval(()=>{if(!v.videoWidth)return;cv.width=v.videoWidth;cv.height=v.videoHeight;x.drawImage(v,0,0);const r=jsQR(x.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);if(r&&r.data){scanStop();scanHandle(r.data)}},300)}catch(e){$('#sm').textContent='Caméra indisponible ici : utilise « Scanner depuis une photo ».'}}
+function scanStop(){clearInterval(scanTimer);if(stream)stream.getTracks().forEach(t=>t.stop());const v=$('#sv');if(v)v.classList.add('hidden')}
+function scanFile(inp){const f=inp.files[0];if(!f)return;const im=new Image();im.onload=()=>{const k=Math.min(1,1100/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=im.width*k;cv.height=im.height*k;const x=cv.getContext('2d');x.drawImage(im,0,0,cv.width,cv.height);const r=jsQR(x.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);if(r&&r.data)scanHandle(r.data);else $('#sm').textContent='Aucun QR code lu, réessaie.'};im.src=URL.createObjectURL(f)}
+let last='',lastT=0;
+function flat(o,p=''){return Object.entries(o).map(([k,v])=>v&&typeof v==='object'?flat(v,k+' '):[p+k+' : '+v]).flat()}
+function scanHandle(txt){if(txt===last&&Date.now()-lastT<6000)return;last=txt;lastT=Date.now();
+ const today=new Date().toISOString().slice(0,10),sc=$('#sc');let cid=sc?sc.value:'',app='',d=today,t=txt,o=null;
+ try{o=JSON.parse(txt)}catch(e){}
+ if(o&&typeof o==='object'&&!Array.isArray(o)){const nm=o.classe||o.class||o.c;const k=S.classes.find(c=>c.id===nm||c.n===nm);if(k)cid=k.id;app=o.app||o.activite||o.a||'';d=String(o.date||o.d||today).slice(0,10);const tx=o.bilan||o.texte||o.text||o.t;t=tx?String(tx):flat(o).join('\n')}
+ else if(/^https?:\/\//.test(txt)){try{const u=new URL(txt),p=new URLSearchParams(u.search||u.hash.split('?')[1]||'');const l=[...p.entries()].map(e=>e[0]+' : '+e[1]);if(l.length)t=l.join('\n')}catch(e){}}
+ if(!app){const ap=S.apps.find(a=>(a.u&&txt.startsWith(a.u))||txt.toLowerCase().includes(a.n.toLowerCase()));app=ap?ap.n:'Séance'}
+ if(!cid)return toast('Choisis une classe');
+ const b={id:uid(),c:cid,a:String(app),d,t:String(t)};S.bilans.push(b);pushB(b);save();toast('✔ '+b.a+' → '+(cls(cid)?cls(cid).n:'classe'));if(!stream)render()}
+async function scanStart(){if(stream){scanStop();return render()}
+ const v=$('#sv');try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});v.srcObject=stream;v.classList.remove('hidden');$('#sb').textContent='⏹ Terminer le scan';await v.play();const cv=document.createElement('canvas'),x=cv.getContext('2d',{willReadFrequently:true});
+ scanTimer=setInterval(()=>{if(!v.videoWidth)return;cv.width=v.videoWidth;cv.height=v.videoHeight;x.drawImage(v,0,0);const r=jsQR(x.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);if(r&&r.data)scanHandle(r.data)},300)}catch(e){stream=null;$('#sm').textContent='Caméra indisponible ici : utilise « Scanner depuis une photo ».'}}
+function scanStop(){clearInterval(scanTimer);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
+
+/* ---- Supabase : adaptateur + connexion prof ---- */
+function makeDb(){if(!window.SB_URL||SB_URL.includes('VOTRE'))return null;
+ sb=supabase.createClient(SB_URL,SB_KEY);let lastW=0;
+ const M={get hasPendingWrites(){return Date.now()-lastW<1500},fromCache:false};
+ const sp=p=>{const i=p.indexOf('/');return [p.slice(0,i),p.slice(i+1)]};
+ function watch(coll,id,cb,err){let rows=new Map();
+  const emit=()=>{if(id)cb(rows.has(id)?{id,exists:true,data:()=>rows.get(id),metadata:M}:{id,exists:false,data:()=>undefined,metadata:M});
+   else{const L=[...rows].map(([k,v])=>({id:k,exists:true,data:()=>v,metadata:M}));cb({docs:L,size:L.length,empty:!L.length,metadata:M})}};
+  const load=async()=>{try{const r=await sb.from('kv').select('id,data').eq('coll',coll);if(r.error)throw r.error;rows=new Map((r.data||[]).filter(x=>!id||x.id===id).map(x=>[x.id,x.data]));emit()}catch(e){err&&err(e)}};
+  load();sb.channel(coll+'-'+(id||'all')+'-'+Math.random().toString(36).slice(2)).on('postgres_changes',{event:'*',schema:'public',table:'kv',filter:'coll=eq.'+coll},load).subscribe();return ()=>{}}
+ return{
+  doc(p){const [c,i]=sp(p);return{
+   set:async d=>{lastW=Date.now();const row={coll:c,id:i,data:d};const r=c==='inbox'?await sb.from('kv').insert(row):await sb.from('kv').upsert(row);if(r.error)throw r.error},
+   delete:async()=>{lastW=Date.now();const r=await sb.from('kv').delete().eq('coll',c).eq('id',i);if(r.error)throw r.error},
+   onSnapshot:(cb,err)=>watch(c,i,cb,err)}},
+  collection(c){return{onSnapshot:(cb,err)=>watch(c,null,cb,err)}}}}
+function lock(){return `<div class="card mt-10 text-center"><div class="text-5xl">🔐</div><h2 class="text-xl font-extrabold my-2">Espace enseignant</h2><input id="em" type="email" autocomplete="username" class="inp" placeholder="Email"><input id="pin" type="password" autocomplete="current-password" class="inp mt-2" placeholder="Mot de passe"><div id="pe" class="text-sm font-bold mt-2" style="color:var(--pri)">${sb?'':'Supabase non configuré (config.js)'}</div><button class="btn mt-3" onclick="pinGo()">Se connecter</button><button class="btn btn2 mt-2" onclick="location.hash='eleve'">Vue élève</button></div>`}
+async function pinGo(){if(!sb)return $('#pe').textContent='Supabase non configuré : renseigne config.js';const r=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pin').value});if(r.error)return $('#pe').textContent='Identifiants incorrects';setOk(true);location.reload()}
+async function lockNow(){if(sb)await sb.auth.signOut();setOk(false);location.reload()}
+function chPin(){}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+function addBilan(){const t=$('#bt').value.trim();if(!t)return;const b={id:uid(),c:$('#bc').value,a:$('#ba').value,d:$('#bd').value,t};S.bilans.push(b);pushB(b);save();render()}
+function delB(id){ask('Supprimer ce bilan ?',()=>{S.bilans=S.bilans.filter(b=>b.id!==id);if(db)db.doc('bilans/'+id).delete().catch(()=>{});save();render()})}
+async function pdf(){const y=$('#by').value,f=$('#bf').value;const L=S.bilans.filter(b=>(!y||b.d.startsWith(y))&&(!f||b.c===f));
+ const d=new jspdf.jsPDF();let Y=20;d.setFontSize(18);d.text('Bilans EPS '+(y||''),14,Y);Y+=10;d.setFontSize(11);
+ const strip=s=>String(s).normalize('NFC');
+ L.forEach(b=>{const h=(cls(b.c)?.n||'?')+' - '+b.a+' - '+b.d;const body=d.splitTextToSize(strip(b.t),180);if(Y+8+body.length*6>280){d.addPage();Y=20}d.setFont(undefined,'bold');d.text(strip(h),14,Y);Y+=6;d.setFont(undefined,'normal');d.text(body,14,Y);Y+=body.length*6+6});
+ if(!L.length)d.text('Aucun bilan.',14,Y);
+ d.save('bilans-eps.pdf')}
+function mkPoules(){tmp.pn=$('#pn').value;const T=shuffle(lines(tmp.pn)),k=Math.max(1,+$('#pk').value||1);if(T.length<2)return;
+ const ps=Array.from({length:k},()=>({teams:[],matches:[]}));T.forEach((t,i)=>ps[i%k].teams.push(t));
+ ps.forEach(p=>{for(let i=0;i<p.teams.length;i++)for(let j=i+1;j<p.teams.length;j++)p.matches.push([p.teams[i],p.teams[j]])});
+ S.poules={id:'p'+uid(),classId:$('#pc').value,poules:ps};res={};save();render()}
+function shareP(){save();toast('Poules diffusées aux élèves ✔')}
+function mkGroups(){tmp.gn=$('#gn').value;const T=shuffle(lines(tmp.gn)),k=Math.max(1,+$('#gk').value||1),g=Array.from({length:k},()=>[]);T.forEach((t,i)=>g[i%k].push(t));
+ $('#gr').innerHTML=g.map((x,i)=>`<div class="card mb-2" style="border-left:8px solid ${COL[i%COL.length]}"><b>Groupe ${i+1}</b><div>${x.map(esc).join(', ')}</div></div>`).join('')}
+let rot=0;
+function drawWheel(n){const c=$('#wc');if(!c)return;const x=c.getContext('2d'),N=n.length||1,a=2*Math.PI/N;x.clearRect(0,0,520,520);
+ for(let i=0;i<N;i++){x.beginPath();x.moveTo(260,260);x.arc(260,260,255,i*a-Math.PI/2,(i+1)*a-Math.PI/2);x.fillStyle=COL[i%COL.length];x.fill();x.save();x.translate(260,260);x.rotate(i*a+a/2-Math.PI/2);x.fillStyle='#fff';x.font='bold 28px sans-serif';x.textAlign='right';x.fillText((n[i]||'').slice(0,14),235,10);x.restore()}}
+function spin(){tmp.wn=$('#wn').value;const n=lines(tmp.wn);if(n.length<2)return;drawWheel(n);const a=360/n.length,win=Math.floor(Math.random()*n.length);
+ rot+=360*5+(360-(win*a+a/2))-(rot%360);const c=$('#wc');c.style.transform=`rotate(${rot}deg)`;$('#wr').textContent='…';setTimeout(()=>$('#wr').textContent='🎉 '+n[win],4100)}
+document.addEventListener('input',e=>{if(e.target.id==='wn'){tmp.wn=e.target.value;drawWheel(lines(tmp.wn))}});
+try{res=JSON.parse(localStorage.getItem('epsres'))||{}}catch(e){}
+render();
+</script></body></html>
