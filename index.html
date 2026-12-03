@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#c8452b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -131,6 +131,7 @@ function prof(){
  return `<div class="grid gap-3"><div class="card text-center"><b>Partager l'application</b><div class="mx-auto my-3" style="width:220px;background:#fff;padding:10px;border-radius:12px">${qr(base()+'#eleve',8)}</div><p class="text-sm">QR code d'accès élève</p></div>
  ${S.classes.map(c=>`<div class="card flex items-center gap-3" style="border-left:10px solid ${c.c}"><div style="width:90px;background:#fff;padding:4px;border-radius:8px">${qr(base()+'#eleve-'+c.id,3)}</div><b class="text-lg">${esc(c.e)} ${esc(c.n)}</b></div>`).join('')}
  
+ <div class="card"><b>🔌 Synchronisation</b><div id="dg" class="text-sm mt-2">Appuie sur le bouton pour vérifier la connexion à Supabase.</div><button class="btn mt-2" onclick="testSync()">Tester et forcer l'enregistrement</button></div>
  <button class="btn btn2" onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'">🌓 Thème clair / sombre</button></div>`}
 
 function togApp(c,a){const k=cls(c);k.apps=k.apps.includes(a)?k.apps.filter(x=>x!==a):[...k.apps,a];save();render()}
@@ -186,7 +187,7 @@ function makeDb(){if(!window.SB_URL||SB_URL.includes('VOTRE'))return null;
    onSnapshot:(cb,err)=>watch(c,i,cb,err)}},
   collection(c){return{onSnapshot:(cb,err)=>watch(c,null,cb,err)}}}}
 function lock(){return `<div class="card mt-10 text-center"><div class="text-5xl">🔐</div><h2 class="text-xl font-extrabold my-2">Espace enseignant</h2><input id="em" type="email" autocomplete="username" class="inp" placeholder="Email"><input id="pin" type="password" autocomplete="current-password" class="inp mt-2" placeholder="Mot de passe"><div id="pe" class="text-sm font-bold mt-2" style="color:var(--pri)">${sb?'':'Supabase non configuré (config.js)'}</div><button class="btn mt-3" onclick="pinGo()">Se connecter</button><button class="btn btn2 mt-2" onclick="location.hash='eleve'">Vue élève</button></div>`}
-async function pinGo(){if(!sb)return $('#pe').textContent='Supabase non configuré : renseigne config.js';const r=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pin').value});if(r.error)return $('#pe').textContent='Identifiants incorrects';setOk(true);location.reload()}
+async function pinGo(){if(!sb)return $('#pe').textContent='Supabase non configuré : renseigne config.js';const r=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pin').value});if(r.error)return $('#pe').textContent='Connexion refusée : '+r.error.message;setOk(true);location.reload()}
 async function lockNow(){if(sb)await sb.auth.signOut();setOk(false);location.reload()}
 function chPin(){}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
@@ -198,6 +199,14 @@ function editR(){const d=$('#dlg2');if(!d||!ec)return;d.innerHTML=`<div class="c
 function ecF(v){v=v.trim();if(!v)return;try{ec.e=[...new Intl.Segmenter().segment(v)][0].segment}catch(e){ec.e=[...v][0]}const p=$('#ep');if(p)p.textContent=ec.e}
 function ecX(){const d=$('#dlg2');if(d)d.remove();ec=null}
 function ecOk(){const c=ec&&cls(ec.id);if(c){c.n=(ec.n||'').trim()||c.n;c.e=ec.e;c.c=ec.c;save()}ecX();render()}
+
+async function testSync(){const o=$('#dg'),L=[];
+ L.push(window.SB_URL&&!SB_URL.includes('VOTRE')?'✅ config.js rempli':'❌ config.js non rempli (URL ou clé)');
+ if(!sb){o.innerHTML=L.join('<br>');return}
+ try{const s=await sb.auth.getSession();L.push(s.data.session?'✅ connecté : '+esc(s.data.session.user.email):'❌ non connecté');
+ const w=await sb.from('kv').upsert({coll:'app',id:'state',data:{json:JSON.stringify(shared())}});L.push(w.error?'❌ écriture : '+esc(w.error.message):'✅ écriture OK : ligne app/state créée');
+ const r=await sb.from('kv').select('coll,id');L.push(r.error?'❌ lecture : '+esc(r.error.message):'✅ lecture OK : '+r.data.length+' ligne(s) dans kv')}catch(e){L.push('❌ '+esc(e.message||e))}
+ o.innerHTML=L.join('<br>')}
 function addBilan(){const t=$('#bt').value.trim();if(!t)return;const b={id:uid(),c:$('#bc').value,a:$('#ba').value,d:$('#bd').value,t};S.bilans.push(b);pushB(b);save();render()}
 function delB(id){ask('Supprimer ce bilan ?',()=>{S.bilans=S.bilans.filter(b=>b.id!==id);if(db)db.doc('bilans/'+id).delete().catch(()=>{});save();render()})}
 async function pdf(){const y=$('#by').value,f=$('#bf').value;const L=S.bilans.filter(b=>(!y||b.d.startsWith(y))&&(!f||b.c===f));
